@@ -23,3 +23,7 @@ npx expo start
 Then scan the code with Expo Go. Made with Expo and React Native.
 
 The spot tips have not all been checked in person yet.
+
+## License
+
+All rights reserved. You can look at the code, but you may not copy or reuse it without permission. See [LICENSE](LICENSE).
