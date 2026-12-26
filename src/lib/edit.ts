@@ -2,7 +2,7 @@ import { BlurStyle, ClipOp, ImageFormat, PaintStyle, Skia, StrokeCap, FilterMode
 import { Platform } from 'react-native';
 
 import type { ColorMatrix } from '@/data/filters';
-import { cellBoxes, type Cell } from '@/data/layouts';
+import { cellBoxes, cover, START_FOCUS, type Cell, type Focus } from '@/data/layouts';
 import { dateStamp, STAMP_COLOR, STAMP_GLOW } from '@/lib/dateStamp';
 
 /** Edited photos are at most this wide or tall, so cheaper phones do not run out of memory. */
@@ -20,12 +20,12 @@ function newSurface(width: number, height: number) {
   return surface;
 }
 
-function smoothDraw(canvas: ReturnType<ReturnType<typeof newSurface>['getCanvas']>, image: SkImage, box: { x: number; y: number; width: number; height: number }, paint = Skia.Paint()) {
-  // Fill the box and crop what does not fit, keeping the middle of the photo.
-  const scale = Math.max(box.width / image.width(), box.height / image.height());
+function smoothDraw(canvas: ReturnType<ReturnType<typeof newSurface>['getCanvas']>, image: SkImage, box: { x: number; y: number; width: number; height: number }, paint = Skia.Paint(), focus = START_FOCUS) {
+  // Fill the box and crop what does not fit.
+  const { scale, hiddenX, hiddenY } = cover({ width: image.width(), height: image.height() }, box);
   const w = box.width / scale;
   const h = box.height / scale;
-  const from = Skia.XYWHRect((image.width() - w) / 2, (image.height() - h) / 2, w, h);
+  const from = Skia.XYWHRect((hiddenX / scale) * focus.x, (hiddenY / scale) * focus.y, w, h);
   canvas.drawImageRectOptions(image, from, Skia.XYWHRect(box.x, box.y, box.width, box.height), FilterMode.Linear, MipmapMode.Linear, paint);
 }
 
@@ -71,7 +71,7 @@ function drawStamp(surface: ReturnType<typeof newSurface>, time: number) {
 type Page = { width: number; height: number; color: string; gap: number };
 
 /** Draws one page with a photo in each cell. */
-export function drawPage(images: SkImage[], cells: Cell[], page: Page): SkImage {
+export function drawPage(images: SkImage[], cells: Cell[], page: Page, focus: Focus[]): SkImage {
   const surface = newSurface(page.width, page.height);
   const canvas = surface.getCanvas();
   canvas.drawColor(Skia.Color(page.color));
@@ -79,7 +79,7 @@ export function drawPage(images: SkImage[], cells: Cell[], page: Page): SkImage 
     if (!images[i]) return;
     canvas.save();
     canvas.clipRect(Skia.XYWHRect(box.x, box.y, box.width, box.height), ClipOp.Intersect, true);
-    smoothDraw(canvas, images[i], box);
+    smoothDraw(canvas, images[i], box, undefined, focus[i]);
     canvas.restore();
   });
   surface.flush();

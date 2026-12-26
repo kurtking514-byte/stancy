@@ -1,4 +1,3 @@
-import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync } from 'expo-location';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,15 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Chip, Header } from '@/components/ui';
 import { PLACES } from '@/data/places';
 import { notify } from '@/lib/dialogs';
+import { findMe } from '@/lib/location';
 import { clock, sunTimes } from '@/lib/sun';
 import { useStore } from '@/lib/store';
 import { L, useT } from '@/lib/text';
 import { colors } from '@/lib/theme';
 
 const DAY = 86400000;
-
-/** Indoors the phone can search for a very long time, so stop after 15 seconds. */
-const giveUp = () => new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Took too long')), 15000));
 
 export default function GoldenScreen() {
   const t = useT();
@@ -31,19 +28,16 @@ export default function GoldenScreen() {
   const today = sunTimes(now, place.lat, place.lon, place.offset);
   const tomorrow = sunTimes(now + DAY, place.lat, place.lon, place.offset);
 
-  const findMe = async () => {
+  const locate = async () => {
     setFinding(true);
     try {
-      const { granted } = await requestForegroundPermissionsAsync();
-      if (!granted) {
+      // Sun times change very little over a few kilometers, so a rough location is enough.
+      const found = await findMe('rough');
+      if (!found) {
         notify(t(L('Location is off', 'Naka-off ang location')), t(L('Pick the nearest city instead.', 'Piliin na lang ang pinakamalapit na city.')));
         return;
       }
-      // Sun times change very little over a few kilometers, so a rough location is enough.
-      const found = (await getLastKnownPositionAsync()) ?? (await Promise.race([getCurrentPositionAsync({ accuracy: Accuracy.Low }), giveUp()]));
-      update({
-        place: { name: '', lat: found.coords.latitude, lon: found.coords.longitude, offset: -new Date().getTimezoneOffset() * 60000 },
-      });
+      update({ place: { name: '', ...found, offset: -new Date().getTimezoneOffset() * 60000 } });
     } catch (error) {
       console.warn('Location failed', error);
       notify(t(L('Location not found', 'Hindi nahanap ang location')), t(L('Pick the nearest city instead.', 'Piliin na lang ang pinakamalapit na city.')));
@@ -89,7 +83,7 @@ export default function GoldenScreen() {
         </Text>
 
         <Text style={styles.section}>{t(L('Change place', 'Palitan ang lugar'))}</Text>
-        <Button title={finding ? t(L('Finding you…', 'Hinahanap ka…')) : t(L('Use my location', 'Gamitin ang location ko'))} icon="locate-outline" secondary disabled={finding} onPress={findMe} />
+        <Button title={finding ? t(L('Finding you…', 'Hinahanap ka…')) : t(L('Use my location', 'Gamitin ang location ko'))} icon="locate-outline" secondary disabled={finding} onPress={locate} />
         <View style={styles.places}>
           {PLACES.map((p) => (
             <Chip key={p.name} title={p.name} selected={p.name === place.name} onPress={() => update({ place: p })} />

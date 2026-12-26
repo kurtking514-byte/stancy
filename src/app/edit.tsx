@@ -80,6 +80,8 @@ export default function EditScreen() {
     if (made.length > 0) {
       await saveAll(made);
       router.dismissTo('/photos');
+      // One picture opens right away, so it can be shared with one tap.
+      if (made.length === 1) router.push({ pathname: '/viewer', params: { id: made[0].id } });
     }
     setProgress(null);
   };

@@ -30,6 +30,18 @@ export const FRAMES = [
   { id: 'black', name: L('Black', 'Itim'), color: '#111113', gap: 28 },
 ];
 
+/** Which part of a photo shows when it is cropped: 0 = left or top, 1 = right or bottom. */
+export type Focus = { x: number; y: number };
+/** A little above the middle, so heads are not cut off. */
+export const START_FOCUS: Focus = { x: 0.5, y: 0.3 };
+
+/** The size of a photo that just covers a box, and how much of it is hidden on each axis. */
+export function cover(photo: { width: number; height: number }, box: { width: number; height: number }) {
+  const scale = Math.max(box.width / photo.width, box.height / photo.height);
+  const [width, height] = [photo.width * scale, photo.height * scale];
+  return { scale, width, height, hiddenX: width - box.width, hiddenY: height - box.height };
+}
+
 /** Turns a layout into pixel boxes, with the same gap around and between photos. */
 export function cellBoxes(cells: Cell[], width: number, height: number, gap: number) {
   const w = width - gap;

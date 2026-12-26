@@ -15,13 +15,16 @@ export type SpotView = {
   rules: string;
   mapSearch?: string;
   poseId: string;
+  /** The official shot. A photo chosen by the person comes first. */
   photo?: ImageSourcePropType;
+  lat?: number;
+  lon?: number;
   own: boolean;
   checked: boolean;
 };
 
 export function useSpots(): SpotView[] {
-  const { ownSpots } = useStore();
+  const { ownSpots, spotShots } = useStore();
   const t = useT();
   const mine = ownSpots.map((s: OwnSpot): SpotView => ({
     id: s.id,
@@ -33,9 +36,11 @@ export function useSpots(): SpotView[] {
     mapSearch: s.mapSearch || undefined,
     poseId: s.poseId,
     photo: s.photo ? { uri: fileUri(s.photo) } : undefined,
+    lat: s.lat,
+    lon: s.lon,
     own: true,
     checked: true,
   }));
   const builtIn = SPOTS.map((s): SpotView => ({ ...s, bestTime: t(s.bestTime), whereToStand: t(s.whereToStand), rules: t(s.rules), own: false }));
-  return [...mine, ...builtIn];
+  return [...mine, ...builtIn].map((s) => (spotShots[s.id] ? { ...s, photo: { uri: fileUri(spotShots[s.id].photo) } } : s));
 }

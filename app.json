@@ -56,7 +56,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Stancy uses your location only to work out sunset times."
+          "locationWhenInUsePermission": "Stancy uses your location to work out sunset times and to pin your own spots on the map."
         }
       ],
       [

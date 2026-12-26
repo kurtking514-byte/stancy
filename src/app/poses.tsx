@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import { POSE_GROUPS, poseOfTheWeek, POSES } from '@/data/poses';
 import { confirm, notify } from '@/lib/dialogs';
 import { makeGuide, pickPhoto } from '@/lib/guide';
 import { fileUri, removeFile } from '@/lib/photos';
+import { useBackAction } from '@/lib/useBackAction';
 import { useStore, type Guide } from '@/lib/store';
 import { L, useT } from '@/lib/text';
 import { colors } from '@/lib/theme';
@@ -20,12 +21,17 @@ const NAMES: Partial<Record<(typeof FILTERS)[number], ReturnType<typeof L>>> = {
   Sitting: L('Sitting', 'Nakaupo'),
   Walking: L('Walking', 'Naglalakad'),
 };
+/** Group sizes that have a pose: 3, 4, 5 and so on. */
+const GROUP_SIZES = [...new Set(POSES.filter((p) => p.group === 'Barkada').map((p) => p.figures.length))].sort((a, b) => a - b);
+
+const anyOf = <T,>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
 export default function PosesScreen() {
   const t = useT();
   const { poseId, favorites, shotList, shotDone, guide, guides, toggleFavorite, toggleShot, addGuide, removeGuide, update } = useStore();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
   const [packId, setPackId] = useState<string | null>(null);
+  const [people, setPeople] = useState<number | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [thisWeek] = useState(() => poseOfTheWeek(new Date()).id);
@@ -33,8 +39,17 @@ export default function PosesScreen() {
   const { width } = useWindowDimensions();
   const columns = Math.max(2, Math.floor(width / 190));
 
-  const pack = PACKS.find((p) => p.id === packId);
-  const poses = POSES.filter((p) => !pack || pack.poses.includes(p.id)).filter((p) => (filter === 'All' ? true : filter === 'Favorites' ? favorites.includes(p.id) : p.group === filter));
+  useBackAction(choosing, useCallback(() => setChoosing(false), []));
+
+  const barkada = filter === 'Barkada';
+  const pack = barkada ? undefined : PACKS.find((p) => p.id === packId);
+  const poses = POSES.filter((p) => !pack || pack.poses.includes(p.id)).filter((p) => (filter === 'All' ? true : filter === 'Favorites' ? favorites.includes(p.id) : p.group === filter)).filter((p) => !barkada || people === null || p.figures.length === people);
+
+  const surprise = () => {
+    const others = poses.filter((p) => p.id !== poseId);
+    const pick = anyOf(others);
+    if (pick) choosePose(pick.id);
+  };
 
   const choosePose = (id: string) => {
     update({ poseId: id, guide: null });
@@ -85,10 +100,10 @@ export default function PosesScreen() {
         ))}
       </ChipRow>
       <ChipRow>
-        <Chip title={t(L('Surprise me', 'Surprise me'))} icon="shuffle" onPress={() => choosing || choosePose(poses[Math.floor(Math.random() * poses.length)]?.id ?? poseId)} />
-        {PACKS.map((p) => (
-          <Chip key={p.id} title={t(p.name)} selected={p.id === packId} onPress={() => setPackId(p.id === packId ? null : p.id)} />
-        ))}
+        {choosing ? null : <Chip title={t(L('Surprise me', 'Surprise me'))} icon="shuffle" onPress={surprise} />}
+        {barkada
+          ? GROUP_SIZES.map((n) => <Chip key={n} title={t(L('{n} people', '{n} tao'), { n })} selected={n === people} onPress={() => setPeople(n === people ? null : n)} />)
+          : PACKS.map((p) => <Chip key={p.id} title={t(p.name)} selected={p.id === packId} onPress={() => setPackId(p.id === packId ? null : p.id)} />)}
       </ChipRow>
 
       <FlatList

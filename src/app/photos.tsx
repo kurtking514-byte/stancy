@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { photoUri } from '@/lib/photos';
 import { useStore } from '@/lib/store';
 import { L, useT } from '@/lib/text';
 import { colors } from '@/lib/theme';
+import { useBackAction } from '@/lib/useBackAction';
 import { usePhotoActions } from '@/lib/usePhotoActions';
 
 const MAX = 10;
@@ -26,10 +27,11 @@ export default function PhotosScreen() {
 
   const chosen = photos.filter((p) => picked.includes(p.id));
   const togglePick = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
-  const stop = () => {
+  const stop = useCallback(() => {
     setSelecting(false);
     setPicked([]);
-  };
+  }, []);
+  useBackAction(selecting, stop);
   const open = (pathname: '/edit' | '/layout' | '/pick') => {
     router.push({ pathname, params: { ids: picked.join(',') } });
     stop();

@@ -8,6 +8,7 @@ import { POSES } from '@/data/poses';
 import { notify } from '@/lib/dialogs';
 import { encode, loadImage, shrink } from '@/lib/edit';
 import { pickPhoto } from '@/lib/guide';
+import { findMe } from '@/lib/location';
 import { storeFile } from '@/lib/photos';
 import { useStore } from '@/lib/store';
 import { L, useT } from '@/lib/text';
@@ -23,18 +24,34 @@ export default function NewSpotScreen() {
   const [mapSearch, setMapSearch] = useState('');
   const [poseId, setPoseId] = useState(currentPose);
   const [picture, setPicture] = useState<string | null>(null);
+  const [here, setHere] = useState<{ lat: number; lon: number } | null>(null);
+  const [finding, setFinding] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
     setSaving(true);
     try {
       const photo = picture ? await storeFile(encode(shrink(await loadImage(picture), 1400), 'jpg'), 'spot') : undefined;
-      addOwnSpot({ id: `own-${Date.now()}`, name: name.trim(), whereToStand: whereToStand.trim(), bestTime: bestTime.trim(), mapSearch: mapSearch.trim(), poseId, photo });
+      addOwnSpot({ id: `own-${Date.now()}`, name: name.trim(), whereToStand: whereToStand.trim(), bestTime: bestTime.trim(), mapSearch: mapSearch.trim(), poseId, photo, ...here });
       goBack();
     } catch (error) {
       console.warn('Spot not saved', error);
       notify(t(L('Spot not saved', 'Hindi na-save ang spot')), t(L('Try a different photo, or save without one.', 'Subukan ang ibang photo, o i-save nang walang photo.')));
       setSaving(false);
+    }
+  };
+
+  const locate = async () => {
+    setFinding(true);
+    try {
+      const found = await findMe('exact');
+      if (found) setHere(found);
+      else notify(t(L('Location is off', 'Naka-off ang location')), t(L('Type the address or place name instead.', 'I-type na lang ang address o pangalan ng lugar.')));
+    } catch (error) {
+      console.warn('Location failed', error);
+      notify(t(L('Location not found', 'Hindi nahanap ang location')), t(L('Check that location is on and step outside, or type the address.', 'I-check kung naka-on ang location at lumabas, o i-type ang address.')));
+    } finally {
+      setFinding(false);
     }
   };
 
@@ -56,6 +73,14 @@ export default function NewSpotScreen() {
         <Field label={t(L('Where to stand (optional)', 'Saan tatayo (optional)'))} value={whereToStand} onChange={setWhere} />
         <Field label={t(L('Best time (optional)', 'Magandang oras (optional)'))} value={bestTime} onChange={setBestTime} />
         <Field label={t(L('Address or place to search in maps (optional)', 'Address o hahanapin sa maps (optional)'))} value={mapSearch} onChange={setMapSearch} />
+        <Button
+          title={finding ? t(L('Finding you…', 'Hinahanap ka…')) : here ? t(L('Location saved', 'Na-save ang location')) : t(L('I am at the spot now', 'Nasa spot ako ngayon'))}
+          icon={here ? 'checkmark' : 'locate-outline'}
+          secondary
+          disabled={finding}
+          onPress={locate}
+        />
+        <Text style={styles.note}>{t(L('Saves where you are, so the spot gets a pin on your map.', 'Sine-save kung nasaan ka, para may pin ang spot sa map mo.'))}</Text>
 
         <Text style={styles.label}>{t(L('Sample photo (optional)', 'Sample photo (optional)'))}</Text>
         {picture ? <Image source={{ uri: picture }} style={styles.picture} resizeMethod="resize" /> : null}

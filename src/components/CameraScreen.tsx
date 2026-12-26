@@ -15,7 +15,7 @@ import { OutlineGestures } from '@/components/OutlineGestures';
 import { OutlineSheet } from '@/components/OutlineSheet';
 import { PoseOutline } from '@/components/PoseOutline';
 import { TipsSheet } from '@/components/TipsSheet';
-import { IconButton, type IconName } from '@/components/ui';
+import { Button, IconButton, type IconName } from '@/components/ui';
 import { getPose, POSES } from '@/data/poses';
 import { notify } from '@/lib/dialogs';
 import { keepPhoto, photoUri, type Photo } from '@/lib/photos';
@@ -23,13 +23,17 @@ import { useSpots } from '@/lib/spots';
 import { useStore, type FlashSetting, type TimerSeconds } from '@/lib/store';
 import { L, useT } from '@/lib/text';
 import { colors } from '@/lib/theme';
+import { useBackAction } from '@/lib/useBackAction';
 import { usePhotoActions } from '@/lib/usePhotoActions';
+import { useTilt } from '@/lib/useTilt';
 
 const TIMER_STEPS: TimerSeconds[] = [0, 3, 5, 10];
 const FLASH_STEPS: FlashSetting[] = ['off', 'auto', 'on'];
 const FLASH_ICONS: Record<FlashSetting, IconName> = { off: 'flash-off-outline', auto: 'flash-outline', on: 'flash' };
 const FLASH_NAMES = { off: L('Off', 'Off'), auto: L('Auto', 'Auto'), on: L('On', 'On') };
 const BURST_SHOTS = 5;
+/** New photos stop being saved under a spot this long after it was chosen. */
+const SPOT_VISIT = 12 * 3600000;
 const TOP_BAR = 52;
 const CONTROLS = 172;
 
@@ -39,7 +43,7 @@ const next = <T,>(steps: T[], now: T) => steps[(steps.indexOf(now) + 1) % steps.
 export function CameraScreen() {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true });
   const t = useT();
-  const { poseId, favorites, timer, flash, grid, burst, voice, tips, photos, guide, spotId, shotList, shotDone, outlineColor, flipPose, blinkLight, update, toggleFavorite } = useStore();
+  const { poseId, favorites, timer, flash, grid, burst, voice, tips, photos, guide, spotId, spotSince, shotList, shotDone, outlineColor, flipPose, blinkLight, update, toggleFavorite } = useStore();
   const { saveAll } = usePhotoActions();
   const spot = useSpots().find((s) => s.id === spotId);
   const pose = getPose(poseId);
@@ -70,6 +74,10 @@ export function CameraScreen() {
   const previewHeight = Math.max(200, Math.min((window.width * 4) / 3, room));
   const previewWidth = (previewHeight * 3) / 4;
 
+  const { turn, tilt } = useTilt(focused && appActive);
+  // How big the picture is for the person, who may be holding the phone sideways.
+  const [viewWidth, viewHeight] = turn === 0 ? [previewWidth, previewHeight] : [previewHeight, previewWidth];
+
   const cancelCountdown = useCallback(() => {
     countdownRun.current += 1;
     setCount(null);
@@ -82,10 +90,20 @@ export function CameraScreen() {
       () => () => {
         cancelCountdown();
         setReady(false);
+        setCameraError(false);
       },
-      [cancelCountdown, setReady],
+      [cancelCountdown, setReady, setCameraError],
     ),
   );
+
+  const closeBig = useCallback(() => setShowPoseBig(false), [setShowPoseBig]);
+  useBackAction(count !== null, cancelCountdown);
+  useBackAction(showPoseBig, closeBig);
+
+  // Photos taken at home the next day should not be filed under yesterday's spot.
+  useEffect(() => {
+    if (appActive && spotId && Date.now() - spotSince > SPOT_VISIT) update({ spotId: null });
+  }, [appActive, spotId, spotSince, update]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -95,6 +113,7 @@ export function CameraScreen() {
         setAppActive(false);
       } else if (state === 'active') {
         setAppActive(true);
+        setCameraError(false);
       }
     });
     return () => sub.remove();
@@ -205,6 +224,7 @@ export function CameraScreen() {
         <OutlineGestures
           width={previewWidth}
           height={previewHeight}
+          turn={turn}
           onSwipe={changePose}
           onHold={() => setShowPoseBig(!guide)}
           behind={
@@ -227,25 +247,26 @@ export function CameraScreen() {
                   <Text style={styles.errorText}>
                     {t(L('The camera could not start. Close other camera apps, then open Stancy again.', 'Hindi nagbukas ang camera. Isara ang ibang camera app, tapos buksan ulit ang Stancy.'))}
                   </Text>
+                  <Button title={t(L('Try again', 'Subukan ulit'))} secondary onPress={() => setCameraError(false)} />
                 </View>
               ) : null}
               {grid ? <Grid /> : null}
-              {grid && cameraOn ? <LevelLine /> : null}
             </>
           }
           outline={
             !showOutline ? null : guide ? (
               <View style={flipPose ? styles.mirrored : undefined}>
-                <GuideOverlay guide={guide} width={previewWidth} height={previewHeight} color={outlineColor} />
+                <GuideOverlay guide={guide} width={viewWidth} height={viewHeight} color={outlineColor} />
               </View>
             ) : (
-              <View style={mirrored ? styles.mirrored : undefined}>
-                <PoseOutline pose={pose} width={previewWidth * 0.9} height={previewHeight * 0.78} color={outlineColor} edge flipped={mirrored} />
+              <View style={[styles.aboveTips, mirrored && styles.mirrored]}>
+                <PoseOutline pose={pose} width={viewWidth * 0.9} height={viewHeight * 0.76} color={outlineColor} edge flipped={mirrored} />
               </View>
             )
           }
           front={
             <>
+              {grid && cameraOn && !cameraError ? <LevelLine tilt={tilt} turn={turn} /> : null}
               {spot && count === null ? (
                 <View style={styles.spotRow}>
                   <Pressable
@@ -359,6 +380,9 @@ export function CameraScreen() {
               showLabel
               onPress={() => {
                 cancelCountdown();
+                // The other camera needs a moment. It says when it is ready.
+                if (Platform.OS !== 'web') setReady(false);
+                setCameraError(false);
                 setFacing(front ? 'back' : 'front');
               }}
             />
@@ -415,6 +439,7 @@ const styles = StyleSheet.create({
   topBar: { height: TOP_BAR, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' },
   previewArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  aboveTips: { marginBottom: '6%' },
   mirrored: { transform: [{ scaleX: -1 }] },
   errorText: { color: colors.text, fontSize: 16, lineHeight: 23, textAlign: 'center', padding: 28 },
   spotRow: { position: 'absolute', top: 6, left: 10, right: 10, alignItems: 'center', pointerEvents: 'box-none' },

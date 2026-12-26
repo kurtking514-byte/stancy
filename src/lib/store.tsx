@@ -16,7 +16,7 @@ export type FlashSetting = 'off' | 'auto' | 'on';
 /** The person's own photo, used in place of a drawn outline. */
 export type Guide = { photo: string; lines: string; mode: 'lines' | 'photo'; width: number; height: number };
 
-export type OwnSpot = { id: string; name: string; whereToStand: string; bestTime: string; mapSearch: string; poseId: string; photo?: string };
+export type OwnSpot = { id: string; name: string; whereToStand: string; bestTime: string; mapSearch: string; poseId: string; photo?: string; lat?: number; lon?: number };
 
 type Saved = {
   introSeen: boolean;
@@ -41,6 +41,10 @@ type Saved = {
   guides: Guide[];
   /** The spot chosen with "Shoot this". New photos are saved under it. */
   spotId: string | null;
+  /** When that spot was chosen, so it can be let go after the visit. */
+  spotSince: number;
+  /** Spot id → the photo to recreate there, chosen by the person. */
+  spotShots: Record<string, Guide>;
   /** Spot id → when the first photo was taken there. */
   stamps: Record<string, number>;
   ownSpots: OwnSpot[];
@@ -67,6 +71,8 @@ const DEFAULTS: Saved = {
   guide: null,
   guides: [],
   spotId: null,
+  spotSince: 0,
+  spotShots: {},
   stamps: {},
   ownSpots: [],
   shotList: [],
@@ -78,7 +84,7 @@ const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(
 
 function createActions(change: (fn: (s: Saved) => Partial<Saved>) => void) {
   return {
-    update: (c: Partial<Omit<Saved, 'photos' | 'guides' | 'favorites' | 'stamps' | 'ownSpots'>>) => change(() => c),
+    update: (c: Partial<Omit<Saved, 'photos' | 'guides' | 'favorites' | 'stamps' | 'ownSpots' | 'spotShots'>>) => change(() => c),
     toggleFavorite: (id: string) => change((s) => ({ favorites: toggle(s.favorites, id) })),
     toggleShot: (id: string) => change((s) => ({ shotList: toggle(s.shotList, id), shotDone: s.shotDone.filter((x) => x !== id) })),
     /** Saves a new photo (newest first), ticks the shot list and stamps the passport. */
@@ -95,8 +101,16 @@ function createActions(change: (fn: (s: Saved) => Partial<Saved>) => void) {
     removeGuide: (photo: string) =>
       change((s) => ({ guides: s.guides.filter((g) => g.photo !== photo), guide: s.guide?.photo === photo ? null : s.guide })),
     addOwnSpot: (spot: OwnSpot) => change((s) => ({ ownSpots: [spot, ...s.ownSpots] })),
+    /** Sets the photo to recreate at a spot. */
+    setSpotShot: (id: string, shot: Guide) =>
+      change((s) => ({ spotShots: { ...s.spotShots, [id]: shot }, guide: s.guide && s.guide.photo === s.spotShots[id]?.photo ? null : s.guide })),
     removeOwnSpot: (id: string) =>
-      change((s) => ({ ownSpots: s.ownSpots.filter((x) => x.id !== id), spotId: s.spotId === id ? null : s.spotId })),
+      change((s) => ({
+        ownSpots: s.ownSpots.filter((x) => x.id !== id),
+        spotShots: Object.fromEntries(Object.entries(s.spotShots).filter(([spot]) => spot !== id)),
+        guide: s.guide && s.guide.photo === s.spotShots[id]?.photo ? null : s.guide,
+        spotId: s.spotId === id ? null : s.spotId,
+      })),
   };
 }
 
@@ -120,7 +134,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!saved) return;
     // Browser pictures are too big to store, so they last only until the page reloads.
-    const data = Platform.OS === 'web' ? { ...saved, photos: [], guide: null, guides: [] } : saved;
+    const data = Platform.OS === 'web' ? { ...saved, photos: [], guide: null, guides: [], spotShots: {} } : saved;
     AsyncStorage.setItem(KEY, JSON.stringify(data)).catch((e) => console.warn('Could not save settings', e));
   }, [saved]);
 
